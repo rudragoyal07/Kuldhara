@@ -1,0 +1,3 @@
+﻿LiquidRed==2.0.3
+numpy>=1.24
+numba>=0.67
