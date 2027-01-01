@@ -1,9 +1,12 @@
 """Village layout and collision geometry."""
 
 from dataclasses import dataclass
+from math import cos, hypot, sin
 from random import Random
 
 import numpy as np
+
+WALK_SPEED = 2.8
 
 
 @dataclass(frozen=True)
@@ -91,3 +94,39 @@ class Village:
         """Check the player footprint against the building rectangles."""
         dx, dz, w, d = self.boxes.T
         return np.any((np.abs(dx - x) < w + radius) & (np.abs(dz - z) < d + radius))
+
+
+class Journey:
+    """Track a first-person walk through the village."""
+
+    def __init__(self, village):
+        self.village = village
+        self.x, self.z = 0.0, -3.8
+        self.yaw, self.pitch = 0.0, -0.075
+        self.step = 0.0
+
+    def distance(self, point):
+        """Measure horizontal distance in metres."""
+        return hypot(point[0] - self.x, point[1] - self.z)
+
+    def update(self, dt, forward=0, strafe=0):
+        """Move relative to the player's heading, sliding along solid walls.
+
+        Parameters
+        ----------
+        dt : float
+            Elapsed seconds for one simulation step.
+        forward, strafe : float
+            Signed movement along the viewing direction and to the right.
+        """
+        distance = WALK_SPEED * dt
+        speed = distance / max(1, hypot(forward, strafe))
+        dx = speed * (sin(self.yaw) * forward + cos(self.yaw) * strafe)
+        dz = speed * (cos(self.yaw) * forward - sin(self.yaw) * strafe)
+        old = self.x, self.z
+        if not self.village.blocked(self.x + dx, self.z):
+            self.x += dx
+        if not self.village.blocked(self.x, self.z + dz):
+            self.z += dz
+        moved = self.distance(old)
+        self.step += moved

@@ -1,10 +1,17 @@
+import os
 from collections import deque
+from math import pi
+from unittest.mock import Mock
+
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import numpy as np
 import pytest
 
+import main
 from models import ruins
-from village import Village
+from view import Scene
+from village import WALK_SPEED, Journey, Village
 
 
 @pytest.fixture(scope="module")
@@ -52,3 +59,82 @@ def test_village_mesh(village):
     assert np.isfinite(mesh.vertices).all()
     assert len(mesh.faces) == len(mesh.colors) > 0
     assert 0 <= mesh.faces.min() <= mesh.faces.max() < len(mesh.vertices)
+
+
+@pytest.fixture
+def game(village):
+    return Journey(village)
+
+
+def test_walk_relative_to_heading(game):
+    game.yaw = pi / 2
+    start = game.x, game.z
+    for _ in range(30):
+        game.update(1 / 30, 1)
+    assert game.x == pytest.approx(start[0] + WALK_SPEED)
+    assert game.z == pytest.approx(start[1])
+    game.update(0.05, 0, 1)
+    assert game.z == pytest.approx(start[1] - 0.05 * WALK_SPEED)
+
+
+def test_diagonal_speed(game):
+    for _ in range(60):
+        game.update(1 / 60, 1, 1)
+    assert game.step == pytest.approx(WALK_SPEED)
+    assert game.distance((0, -3.8)) == pytest.approx(WALK_SPEED)
+
+
+def test_slide_along_wall(game):
+    game.x = 5.32
+    game.update(0.08, 1, 1)
+    assert game.x == 5.32
+    assert game.z > -3.8
+    assert game.step == pytest.approx(game.z + 3.8)
+
+
+def test_camera_input_and_frame_limit():
+    controller = main.Game()
+    window = Mock()
+    window.mouse.delta = (10, 1200)
+    window.held.side_effect = {"w", "right"}.__contains__
+    controller.update(1.0, window)
+    player = controller.player
+    assert player.pitch == 1.15
+    assert player.yaw == pytest.approx(0.026 + 0.08 * 1.85)
+    assert player.step == pytest.approx(0.08 * WALK_SPEED)
+
+
+def test_turn_changes_rendered_view(game, village):
+    scene = Scene(village)
+    scene.draw(game)
+    first = scene.renderer.to_image().copy()
+    game.yaw = pi / 2
+    scene.draw(game)
+    assert first.shape == (288, 512, 3)
+    assert first.std() > 12
+    assert np.count_nonzero(first != scene.renderer.to_image()) > 1000
+
+
+def test_desktop_loop_with_sdl_input(monkeypatch):
+    import sdl2
+
+    original_poll = main.Window.poll
+    events = iter((sdl2.SDLK_w, sdl2.SDLK_ESCAPE))
+    original_draw = Scene.draw
+    positions = []
+
+    def poll(window):
+        event = sdl2.SDL_Event()
+        event.type = sdl2.SDL_KEYDOWN
+        event.key.keysym.sym = next(events)
+        sdl2.SDL_PushEvent(event)
+        return original_poll(window)
+
+    def draw(scene, player):
+        positions.append(player.z)
+        original_draw(scene, player)
+
+    monkeypatch.setattr(main.Window, "poll", poll)
+    monkeypatch.setattr(Scene, "draw", draw)
+    main.main()
+    assert len(positions) == 1 and positions[0] > -3.8
