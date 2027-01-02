@@ -117,8 +117,9 @@ class Journey:
         self.village = village
         self.x, self.z = 0.0, -3.8
         self.yaw, self.pitch = 0.0, -0.075
-        self.clock = self.step = self.charge = 0.0
+        self.clock = self.step = self.charge = self.reach = 0.0
         self.lit = self.torch = False
+        self.picked_cell = False
         self.batteries = set(BATTERIES)
 
     def distance(self, point):
@@ -143,7 +144,7 @@ class Journey:
     def interact(self):
         """Collect the torch or fit a battery when the torch needs charge."""
         action, point = self.target()
-        if not action:
+        if not action or self.reach > 0:
             return
         if point == TORCH:
             self.torch = self.lit = True
@@ -154,6 +155,8 @@ class Journey:
             self.batteries.remove(point)
             self.charge = min(100.0, self.charge + 45.0)
             self.lit = True
+        self.picked_cell = point != TORCH
+        self.reach = 0.7
 
     def update(self, dt, forward=0, strafe=0):
         """Move relative to the player's heading, sliding along solid walls.
@@ -166,6 +169,7 @@ class Journey:
             Signed movement along the viewing direction and to the right.
         """
         self.clock += dt
+        self.reach = max(0, self.reach - dt)
         if self.lit:
             self.charge = max(0, self.charge - dt * 0.72)
             if self.charge == 0:

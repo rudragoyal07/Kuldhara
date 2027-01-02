@@ -147,7 +147,7 @@ def test_first_walk_reaches_torch_in_seconds(game):
         game.update(1 / 30, 1)
     assert game.target()[1] == TORCH
     game.interact()
-    assert game.lit and game.torch
+    assert game.lit and game.torch and game.reach > 0
     assert game.charge == 100
 
 
@@ -203,3 +203,46 @@ def test_flashlight_controls_and_drain():
     player.charge = 0
     controller.update(0.05, window)
     assert not player.lit
+
+
+def test_battery_in_hand(game, village):
+    game.x, game.z = BATTERIES[0]
+    game.torch = True
+    game.interact()
+    assert game.picked_cell
+    scene = Scene(village)
+    game.reach = 0.35
+    scene.draw(game)
+    cell = scene.renderer.to_image().copy()
+    game.picked_cell = False
+    scene.draw(game)
+    assert np.count_nonzero(scene.renderer.to_image() != cell) > 50
+
+
+def test_pickup_animation_and_recovery(game, village):
+    game.x, game.z, game.pitch = 0.0, 6.0, 0.18
+    scene = Scene(village)
+    game.interact()
+    assert game.reach == pytest.approx(0.7) and not game.picked_cell
+    game.update(0.35)
+    scene.draw(game)
+    reaching = scene.renderer.to_image().copy()
+    game.update(0.35)
+    assert game.reach == 0
+    scene.draw(game)
+    relaxed = scene.renderer.to_image()
+    assert (
+        np.count_nonzero(reaching[150:270, 100:260] != relaxed[150:270, 100:260]) > 500
+    )
+
+
+def test_pickup_cannot_interrupt_reaching(game):
+    game.x, game.z = BATTERIES[0]
+    game.torch = True
+    game.interact()
+    game.x, game.z = BATTERIES[1]
+    game.interact()
+    assert game.charge == 45 and BATTERIES[1] in game.batteries
+    game.update(0.7)
+    game.interact()
+    assert BATTERIES[1] not in game.batteries

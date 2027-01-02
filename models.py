@@ -1,4 +1,4 @@
-"""Sandstone buildings and landmarks in Kuldhara."""
+"""Village architecture, handheld objects and player hands."""
 
 from functools import cache
 from math import cos, pi, sin
@@ -297,3 +297,84 @@ def ruins(village):
         scene.post(x, z, 1.41, 0.18, 0.41, INK)
         scene.post(x, z, 1.82, 0.36, 0.18, IRON, "cone")
     return scene.mesh()
+
+
+def flashlight(model, origin, axis, scale=1.0):
+    """Align the torch with the supplied axis."""
+    for lo, hi, width, shade in (
+        (-0.16, 0.11, 0.065, IRON),
+        (-0.168, -0.15, 0.075, GOLD),
+        (0.06, 0.10, 0.079, GOLD),
+        (0.10, 0.15, 0.089, INK),
+        (0.15, 0.227, 0.124, IRON),
+        (0.217, 0.24, 0.13, GOLD),
+        (0.24, 0.245, 0.108, (255, 236, 112)),
+    ):
+        model.rod(
+            origin + axis * lo * scale, origin + axis * hi * scale, width * scale, shade
+        )
+
+
+def pickup(torch):
+    """Return the torch or battery pickup mesh."""
+    model = Model()
+    if torch:
+        flashlight(model, np.array([0.0, -1.02, 0.0]), np.array([-0.86, 0.0, -0.51]), 2)
+    else:
+        for y, w, h, col in (
+            (0, 0.28, 0.51, IRON),
+            (0.31, 0.29, 0.2, (36, 230, 196)),
+            (0.5, 0.29, 0.09, GOLD),
+            (0.59, 0.11, 0.05, TRIM),
+        ):
+            model.post(0, 0, y, w, h, col)
+    return model.mesh()
+
+
+def hands(holding):
+    """Return the reaching hand or torch hand in camera space."""
+    model = Model()
+    skin, light, joint = (166, 99, 68), (201, 133, 94), (125, 70, 52)
+    sleeve, seam = (40, 55, 60), (86, 91, 83)
+    if holding:
+        model.rod((0.47, 0.39, 0.18), (0.285, 0.217, 0.425), 0.156, sleeve)
+        model.rod((0.34, 0.27, 0.35), (0.3, 0.238, 0.405), 0.16, seam)
+        model.rod((0.3, 0.24, 0.4), (0.265, 0.19, 0.5), 0.104, joint)
+        model.add((0.263, 0.177, 0.48), (0.133, 0.139, 0.178), skin, "round")
+        flashlight(
+            model, np.array([0.218, 0.133, 0.51]), np.array([-0.31, -0.14, 0.94])
+        )
+        for i in range(4):
+            x, z = 0.213 + i * 0.011, 0.569 - i * 0.035
+            model.rod(
+                (x + 0.046, 0.164, z), (x + 0.03, 0.106 + i * 0.004, z), 0.037, skin
+            )
+            model.rod(
+                (x + 0.03, 0.106 + i * 0.004, z),
+                (x - 0.008, 0.099 + i * 0.004, z),
+                0.032,
+                light,
+            )
+        model.rod((0.237, 0.186, 0.423), (0.174, 0.147, 0.442), 0.05, skin)
+        model.rod((0.174, 0.147, 0.442), (0.171, 0.127, 0.5), 0.044, light)
+        model.add((0.17, 0.11, 0.486), (0.026, 0.014, 0.033), (216, 156, 124), "round")
+    else:
+        model.rod((-0.44, 0.36, 0.18), (-0.237, 0.19, 0.5), 0.137, sleeve)
+        model.rod((-0.263, 0.215, 0.46), (-0.233, 0.19, 0.5), 0.143, seam)
+        model.rod((-0.24, 0.194, 0.493), (-0.20, 0.164, 0.58), 0.09, joint)
+        model.add((-0.188, 0.147, 0.6), (0.148, 0.077, 0.174), skin, "round", yaw=0.4)
+        for i, length in enumerate((0.076, 0.113, 0.129, 0.112)):
+            x = -0.217 + i * 0.031
+            z = 0.66 - i * 0.009
+            model.rod(
+                (x, 0.14, z - 0.025), (x + 0.026, 0.123, z + 0.45 * length), 0.032, skin
+            )
+            model.rod(
+                (x + 0.026, 0.123, z + 0.45 * length),
+                (x + 0.051, 0.14, z + length),
+                0.027,
+                light,
+            )
+        model.rod((-0.153, 0.154, 0.565), (-0.078, 0.162, 0.613), 0.042, skin)
+        model.rod((-0.078, 0.162, 0.613), (-0.069, 0.148, 0.662), 0.036, light)
+    return model.mesh()

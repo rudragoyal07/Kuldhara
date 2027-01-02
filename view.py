@@ -1,9 +1,9 @@
 """First-person rendering of the village."""
 
-from math import cos, radians, sin, tan
+from math import cos, pi, radians, sin, tan
 
 import numpy as np
-from LiquidRed import Camera, Light, Mesh, Renderer
+from LiquidRed import Camera, Light, Mesh, Renderer, Transform
 
 import models
 from night import FOV, ground_shade, night
@@ -28,6 +28,8 @@ class Scene:
         )
         self.stone = models.ruins(village)
         self.shadows = ground_shade(village)
+        self.props = [models.pickup(False), models.pickup(True)]
+        self.hands = [models.hands(False), models.hands(True)]
         triangles = self.stone.vertices[self.stone.faces]
         self.centres = triangles.mean(axis=1)
         self.radius = np.linalg.norm(triangles - self.centres[:, None], axis=2).max(
@@ -75,6 +77,14 @@ class Scene:
         r.camera.yaw_angle = game.yaw
         r.camera.pitch_angle = game.pitch
         self.scenery(game, eye)
+        if not game.torch:
+            r.draw_mesh(self.props[1], position=(TORCH[0], 0, TORCH[1]))
+        for point in game.batteries:
+            if game.distance(point) < 21:
+                r.draw_mesh(
+                    self.props[0],
+                    position=(point[0], -0.08 - 0.04 * sin(game.clock * 3), point[1]),
+                )
         strength = float(game.lit)
         if game.charge < 15:
             strength *= 0.65 + 0.35 * sin(game.clock * 19)
@@ -95,6 +105,8 @@ class Scene:
         for battery in game.batteries:
             if game.distance(battery) < 12:
                 self.spark(game, eye, battery, 0.91, TEAL)
+
+        self.foreground(game)
 
     def project(self, game, eye, point, height):
         """Locate an unobstructed world point on the player's screen."""
@@ -122,3 +134,46 @@ class Scene:
             r.color[row - arm : row + arm + 1, col] = color
             r.color[row, col - arm : col + arm + 1] = color
             r.color[row - 1 : row + 2, col - 1 : col + 2] = (255, 255, 226)
+
+    def foreground(self, game):
+        """Animate a reaching arm during interactions and sway the torch with gait."""
+        r = self.renderer
+        r.z_buffer.fill(np.inf)
+        r.camera.position = (0, 0, 0)
+        r.camera.yaw_angle = r.camera.pitch_angle = 0
+        sway = 0.009 * sin(game.step * 2.15)
+        lift = sin(pi * game.reach / 0.7)
+        breath = 0.004 * cos(game.clock * 1.9)
+        if game.torch:
+            r.draw_mesh(
+                self.hands[1],
+                position=(sway, 0.033 + breath + 0.094 * lift, 0.012),
+                cull="back",
+            )
+        if game.reach or not game.torch:
+            r.draw_mesh(
+                self.hands[0],
+                position=(
+                    -0.07 + sway + 0.16 * lift,
+                    0.102 + breath - 0.189 * lift,
+                    -0.03 + 0.16 * lift,
+                ),
+                cull="back",
+            )
+        if game.picked_cell and game.reach > 0:
+            r.draw_mesh(
+                self.props[0],
+                transform=Transform(
+                    position=(
+                        -0.245 + 0.16 * lift,
+                        0.218 - 0.189 * lift,
+                        0.565 + 0.15 * lift,
+                    ),
+                    rotation=(0.3, 0.5, -0.5),
+                    scale=0.245,
+                ),
+            )
+        hand = np.isfinite(r.z_buffer)
+        r.color[hand] = r.color[hand] * (
+            [0.85, 0.76, 0.63] if game.lit else [0.14, 0.19, 0.24]
+        )
