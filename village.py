@@ -7,6 +7,8 @@ from random import Random
 import numpy as np
 
 WALK_SPEED = 2.8
+TORCH = (1.25, 8.0)
+BATTERIES = ((-5, 19), (14, 28), (-21, 38), (7, 46), (-14, 62), (18, 79), (23, 56))
 
 
 @dataclass(frozen=True)
@@ -42,7 +44,7 @@ class Village:
             add(side * 2.65, 4, 1.35, 1.4, 4.4, "pillar")
             add(side * 15.4, 4, 24, 0.52, 2.6)
             add(27.35, 64 + side * 2.4, 1.35, 1.1, 5, "pillar")
-        add(1.25, 8.0, 0.94, 0.8, 0.86, "plinth")
+        add(*TORCH, 0.94, 0.8, 0.86, "plinth")
         add(0, 21, 2.6, 2.6, 1, "well")
         add(0, 52, 5.0, 5.4, 4.3, "temple")
         for x in (-2.1, 2.1):
@@ -95,6 +97,18 @@ class Village:
         dx, dz, w, d = self.boxes.T
         return np.any((np.abs(dx - x) < w + radius) & (np.abs(dz - z) < d + radius))
 
+    def sight(self, start, end):
+        """Check the open segment, leaving room for an item on its pedestal."""
+        x, z = start
+        dx, dz = end[0] - x, end[1] - z
+        length = hypot(dx, dz)
+        steps = np.arange(0.0, length - 0.65, 0.18) / max(length, 0.01)
+        cx, cz, w, d = self.boxes.T
+        return not np.any(
+            (np.abs(x + dx * steps[:, None] - cx) < w)
+            & (np.abs(z + dz * steps[:, None] - cz) < d)
+        )
+
 
 class Journey:
     """Track a first-person walk through the village."""
@@ -103,11 +117,43 @@ class Journey:
         self.village = village
         self.x, self.z = 0.0, -3.8
         self.yaw, self.pitch = 0.0, -0.075
-        self.step = 0.0
+        self.clock = self.step = self.charge = 0.0
+        self.lit = self.torch = False
+        self.batteries = set(BATTERIES)
 
     def distance(self, point):
         """Measure horizontal distance in metres."""
         return hypot(point[0] - self.x, point[1] - self.z)
+
+    def nearby(self, point, limit):
+        """Require proximity and a clear approach."""
+        return self.distance(point) <= limit and self.village.sight(
+            (self.x, self.z), point
+        )
+
+    def target(self):
+        """Return the available interaction within reach."""
+        if not self.torch and self.nearby(TORCH, 2.45):
+            return "TAKE TORCH", TORCH
+        for point in self.batteries:
+            if self.nearby(point, 2.0):
+                return "TAKE BATTERY", point
+        return "", None
+
+    def interact(self):
+        """Collect the torch or fit a battery when the torch needs charge."""
+        action, point = self.target()
+        if not action:
+            return
+        if point == TORCH:
+            self.torch = self.lit = True
+            self.charge = 100.0
+        elif not self.torch or self.charge >= 99.5:
+            return
+        else:
+            self.batteries.remove(point)
+            self.charge = min(100.0, self.charge + 45.0)
+            self.lit = True
 
     def update(self, dt, forward=0, strafe=0):
         """Move relative to the player's heading, sliding along solid walls.
@@ -119,6 +165,11 @@ class Journey:
         forward, strafe : float
             Signed movement along the viewing direction and to the right.
         """
+        self.clock += dt
+        if self.lit:
+            self.charge = max(0, self.charge - dt * 0.72)
+            if self.charge == 0:
+                self.lit = False
         distance = WALK_SPEED * dt
         speed = distance / max(1, hypot(forward, strafe))
         dx = speed * (sin(self.yaw) * forward + cos(self.yaw) * strafe)

@@ -4,6 +4,7 @@ import os
 
 os.environ.setdefault("NUMBA_NUM_THREADS", str(min(6, os.cpu_count() or 1)))
 
+import sdl2
 from LiquidRed.gui import Window
 
 from view import Scene
@@ -34,6 +35,10 @@ class Game:
         game.yaw += dx * 0.0026 + dt * 1.85 * (held("right") - held("left"))
         game.pitch += dy * 0.0026 + dt * 1.5 * (held("down") - held("up"))
         game.pitch = max(-1.12, min(1.15, game.pitch))
+        if window.just_pressed("take"):
+            game.interact()
+        if window.just_pressed("light") and game.torch and game.charge > 0:
+            game.lit = not game.lit
         game.update(dt, held("w") - held("s"), held("d") - held("a"))
 
 
@@ -42,6 +47,8 @@ def main():
     game = Game()
     scene = Scene(game.village)
     window = Window(scene.renderer, title="Kuldhara | The Silent Gate", scale=2, fps=60)
+    window.bind(sdl2.SDLK_e, "take")
+    window.bind(sdl2.SDLK_f, "light")
     try:
         window.set_relative_mouse(True)
         while window.poll():

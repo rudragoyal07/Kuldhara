@@ -11,7 +11,7 @@ import pytest
 import main
 from models import ruins
 from view import Scene
-from village import WALK_SPEED, Journey, Village
+from village import BATTERIES, TORCH, WALK_SPEED, Journey, Village
 
 
 @pytest.fixture(scope="module")
@@ -95,6 +95,7 @@ def test_slide_along_wall(game):
 def test_camera_input_and_frame_limit():
     controller = main.Game()
     window = Mock()
+    window.just_pressed.return_value = False
     window.mouse.delta = (10, 1200)
     window.held.side_effect = {"w", "right"}.__contains__
     controller.update(1.0, window)
@@ -111,7 +112,7 @@ def test_turn_changes_rendered_view(game, village):
     game.yaw = pi / 2
     scene.draw(game)
     assert first.shape == (288, 512, 3)
-    assert first.std() > 12
+    assert 2 < first.std() and first.mean() < 20
     assert np.count_nonzero(first != scene.renderer.to_image()) > 1000
 
 
@@ -138,3 +139,67 @@ def test_desktop_loop_with_sdl_input(monkeypatch):
     monkeypatch.setattr(Scene, "draw", draw)
     main.main()
     assert len(positions) == 1 and positions[0] > -3.8
+
+
+def test_first_walk_reaches_torch_in_seconds(game):
+    assert not game.torch
+    for _ in range(115):
+        game.update(1 / 30, 1)
+    assert game.target()[1] == TORCH
+    game.interact()
+    assert game.lit and game.torch
+    assert game.charge == 100
+
+
+def test_battery_is_separate_and_not_wasted(game):
+    game.x, game.z = BATTERIES[0]
+    game.interact()
+    assert len(game.batteries) == 7
+    game.torch = game.lit = True
+    game.charge = 100
+    game.interact()
+    assert len(game.batteries) == 7
+    game.charge = 0.02
+    game.update(0.05)
+    assert not game.lit and game.charge == 0
+    game.interact()
+    assert game.charge == 45 and game.lit
+    game.interact()
+    assert len(game.batteries) == 6
+
+
+def test_torch_is_primary_light_and_glint_marks_pickup(village, game):
+    scene = Scene(village)
+    game.x, game.z, game.pitch = 0.0, 6.0, 0.16
+    scene.draw(game)
+    off = scene.renderer.to_image().copy()
+    assert off[60:220, 90:420].mean() < 16
+    assert np.any(np.all(off[120:160, 420:450] == (255, 255, 226), axis=2))
+    game.interact()
+    scene.draw(game)
+    on = scene.renderer.to_image()
+    assert on[80:208, 192:320].mean() > off[80:208, 192:320].mean() * 3
+    game.charge = 0.005
+    game.update(0.03)
+    scene.draw(game)
+    discharged = scene.renderer.to_image()
+    assert not game.lit and discharged[80:208, 192:320].mean() < 16
+
+
+def test_flashlight_controls_and_drain():
+    controller = main.Game()
+    player = controller.player
+    player.x, player.z = 0.0, 6.0
+    window = Mock()
+    window.mouse.delta = (0, 0)
+    window.held.return_value = False
+    window.just_pressed.side_effect = lambda key: key == "take"
+    controller.update(0.05, window)
+    assert player.lit and player.charge == pytest.approx(100 - 0.72 * 0.05)
+    window.just_pressed.side_effect = lambda key: key == "light"
+    charge = player.charge
+    controller.update(0.05, window)
+    assert not player.lit and player.charge == charge
+    player.charge = 0
+    controller.update(0.05, window)
+    assert not player.lit
